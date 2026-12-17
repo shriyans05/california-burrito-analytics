@@ -1,6 +1,6 @@
 # Burger Town Business Analytics Dashboard
 
-**Live URL:** _add after deploying_
+**Live URL:** [https://burger-analytics.onrender.com](https://burger-analytics.onrender.com)
 
 React + Recharts dashboard, Express API, SQLite. One service serves both.
 
