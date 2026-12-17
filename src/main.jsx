@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
+import { downloadReport } from './report';
 import './styles.css';
 
 const COLORS = ['#b3361f', '#1f5c48', '#d89a1e', '#4a6fa5'];
@@ -29,6 +30,12 @@ const withShare = (format, rows, key = 'revenue') => {
   return value => `${format(value)} (${pct(value, total)})`;
 };
 
+const Figures = ({ rows, field = 'revenue', heading = 'Revenue', format = inr }) => {
+  const share = withShare(format, rows, field);
+  return <table className="report-only"><thead><tr><th>Name</th><th>{heading} (share)</th></tr></thead>
+    <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{share(r[field])}</td></tr>)}</tbody></table>;
+};
+
 const Panel = ({ title, wide, children }) => <section className={wide ? 'panel wide' : 'panel'}><h2>{title}</h2>{children}</section>;
 const Chart = ({ children }) => <ResponsiveContainer width="100%" height={260}>{children}</ResponsiveContainer>;
 const Bars = ({ data, x }) => (
@@ -55,7 +62,7 @@ function Pairs({ query }) {
   return (
     <Panel title="Combo finder: what sells together" wide>
       <p className="note">Lift compares how often two items share a bill with what chance would predict. 1.0 is chance; treat anything under 1.2 as weak evidence for a new combo.</p>
-      {error ? <p>Could not load pairs. Change a filter or reload.</p> : loading ? <p>Finding pairs…</p> : !data.length ? <p>No pair appears on 30 or more bills. Widen the filters.</p> :
+      {error ? <p>Could not load pairs. Change a filter or reload.</p> : loading ? <p data-loading>Finding pairs…</p> : !data.length ? <p>No pair appears on 30 or more bills. Widen the filters.</p> :
         <div className="scroll"><table><thead><tr><th>Pair</th><th>Bills together</th><th>Lift</th><th>Attach rate</th><th>Signal</th></tr></thead><tbody>
           {data.map(p => <tr key={p.a + p.b}><td>{p.a} + {p.b}</td><td>{num(p.together)}</td><td>{p.lift.toFixed(2)}</td>
             <td>{pct(p.attachAB, 1)} of {p.a} bills</td><td>{p.lift >= 1.5 ? 'Strong' : p.lift >= 1.2 ? 'Moderate' : 'Weak'}</td></tr>)}
@@ -71,6 +78,15 @@ function App() {
   const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
   const { data, loading, error } = useApi('/api/dashboard?' + query);
   useEffect(() => history.replaceState(null, '', query ? '?' + query : location.pathname), [query]);
+  const [exporting, setExporting] = useState(false);
+  const exportPdf = async () => {
+    if (document.querySelector('[data-loading]')) return alert('The combo finder is still loading. Try again in a moment.');
+    setExporting(true);
+    try { await downloadReport(); } catch { alert('Could not create the PDF. Please try again.'); }
+    setExporting(false);
+  };
+  const applied = [['from', 'From'], ['to', 'To'], ['outlet', 'Outlet'], ['category', 'Category'], ['channel', 'Order type'], ['settlement', 'Payment']]
+    .filter(([k]) => filters[k]).map(([k, label]) => `${label}: ${filters[k]}`);
   const set = k => e => setFilters({ ...filters, [k]: e.target.value });
   const trend = !data ? [] : !monthly ? data.days : Object.values(data.days.reduce((m, d) => {
     const k = d.name.slice(0, 7); (m[k] ||= { name: k, revenue: 0 }).revenue += d.revenue; return m;
@@ -88,11 +104,16 @@ function App() {
             {meta.data?.[k].map(v => <option key={v}>{v}</option>)}</select></label>)}
         <button onClick={() => setFilters({})}>Reset filters</button>
         <a className="button" href={'/api/export?' + query}>Export CSV</a>
+        <button onClick={exportPdf} disabled={exporting || loading || !data?.kpis.records}>{exporting ? 'Preparing report…' : 'Download PDF report'}</button>
         <button onClick={() => fetch('/api/logout', { method: 'POST' }).then(() => location.reload())}>Sign out</button>
       </div>
       {error && <p role="alert">Could not load the data. Check your connection and reload.</p>}
       {!data ? !error && <p>Loading sales…</p> : !data.kpis.records ? <p>No sales match these filters. Reset or widen them.</p> :
         <div className={loading ? 'stale' : ''} aria-busy={loading}>
+          <div className="report-meta report-only">
+            <p>Filters: {applied.length ? applied.join('; ') : 'none (all data)'}</p>
+            <p>Generated {new Date().toLocaleString('en-IN')}</p>
+          </div>
           <dl className="kpis">
             {[['Revenue', inr(data.kpis.revenue)], ['Orders', num(data.kpis.orders)], ['Average order value', inr(data.kpis.aov)],
               ['Items sold', num(data.kpis.units)], ['Items per order', data.kpis.itemsPerOrder.toFixed(2)], ['Records', num(data.kpis.records)]]
@@ -106,14 +127,16 @@ function App() {
               <Chart><LineChart data={trend}><CartesianGrid vertical={false} stroke="#e3e8e4" /><XAxis dataKey="name" fontSize={12} minTickGap={24} />
                 <YAxis tickFormatter={short} fontSize={12} width={48} /><Tooltip formatter={withShare(inr, trend)} />
                 <Line dataKey="revenue" name="Revenue" stroke={COLORS[0]} strokeWidth={2} dot={false} /></LineChart></Chart>
+              {monthly && <Figures rows={trend} />}
             </Panel>
-            <Panel title="Revenue by outlet"><Bars data={data.outlets} x="name" /></Panel>
-            <Panel title="Revenue by category"><Bars data={data.categories} x="name" /></Panel>
+            <Panel title="Revenue by outlet"><Bars data={data.outlets} x="name" /><Figures rows={data.outlets} /></Panel>
+            <Panel title="Revenue by category"><Bars data={data.categories} x="name" /><Figures rows={data.categories} /></Panel>
             {[['Order type share', data.channels], ['Payment share', data.settlements]].map(([title, rows]) =>
               <Panel title={title} key={title}><Chart><PieChart><Pie data={rows} dataKey="revenue" nameKey="name" innerRadius={55} outerRadius={90}>
-                {rows.map((r, i) => <Cell key={r.name} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip formatter={withShare(inr, rows)} /><Legend /></PieChart></Chart></Panel>)}
+                {rows.map((r, i) => <Cell key={r.name} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip formatter={withShare(inr, rows)} /><Legend /></PieChart></Chart><Figures rows={rows} /></Panel>)}
             <Panel title="Orders by hour of day" wide><Chart><BarChart data={data.hours}><XAxis dataKey="name" fontSize={12} /><YAxis tickFormatter={short} fontSize={12} width={48} />
-              <Tooltip formatter={withShare(num, data.hours, 'orders')} /><Bar dataKey="orders" name="Orders" fill={COLORS[2]} /></BarChart></Chart></Panel>
+              <Tooltip formatter={withShare(num, data.hours, 'orders')} /><Bar dataKey="orders" name="Orders" fill={COLORS[2]} /></BarChart></Chart>
+              <Figures rows={data.hours} field="orders" heading="Orders" format={num} /></Panel>
             <Panel title="Top 10 items by revenue" wide><div className="scroll"><table><thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Revenue</th></tr></thead>
               <tbody>{data.items.map(i => <tr key={i.name}><td>{i.name}</td><td>{i.category}</td><td>{num(i.qty)}</td><td>{inr(i.revenue)}</td></tr>)}</tbody></table></div></Panel>
             <Pairs query={query} />
