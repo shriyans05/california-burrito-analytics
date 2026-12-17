@@ -8,7 +8,7 @@ React + Recharts dashboard, Express API, SQLite. One service serves both.
 ```bash
 npm ci
 npm run build   # loads data/data.xlsx into SQLite, then builds the UI
-npm start       # http://localhost:3000
+npm start       # http://localhost:3000 (sign in: admin / admin)
 npm test        # needs the database from the build step
 ```
 For UI development run `npm run dev:api` and `npm run dev:web` in two terminals.
@@ -20,7 +20,14 @@ For UI development run `npm run dev:api` and `npm run dev:web` in two terminals.
 
 Free instances sleep when idle, so open the URL shortly before anyone reviews it. Any Docker host works; the app reads `PORT`.
 
+## Sign in
+Username `admin`, password `admin`. To change them, set the `DASHBOARD_USER` and `DASHBOARD_PASSWORD` environment variables.
+
+The server checks the login and issues an HttpOnly session cookie that lasts up to 8 hours. All data routes, including CSV export, require it; only the health check and login are open. Sessions are held in memory, so a restart or redeploy signs everyone out.
+
 ## Features
+- Chart tooltips show each figure with its percentage of the total plotted in that chart. In the trend chart this is the month's (or day's) share of the selected period.
+- Sign-in and sign-out.
 - KPIs: records, orders, revenue, average order value, items sold, items per order.
 - Charts: revenue trend (monthly/daily), outlet, category, order type, payment, hour of day, top items.
 - Filters: date range, outlet (the region), category, order type, payment. Filters are kept in the URL, so a view can be shared.
@@ -65,7 +72,7 @@ On the full data the top pair has a lift of only about 1.1, so item choices are 
 - SQLite queries here are synchronous and block the process briefly. That is acceptable for a few users; heavier traffic would call for worker threads or PostgreSQL.
 - New data needs a redeploy.
 - The findings are fixed rules, not AI-generated.
-- There is no authentication, so anyone with the URL can view and export the data.
+- Authentication is a single shared account. The default `admin` / `admin` is for assessment review only, and there is no limit on login attempts. Real use needs per-user accounts, strong passwords and rate limiting.
 - The frontend is one bundle (about 200 KB gzipped); code splitting was not done.
 
 ## Structure
