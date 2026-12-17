@@ -31,7 +31,13 @@ The server checks the login and issues an HttpOnly session cookie that lasts up 
 - KPIs: records, orders, revenue, average order value, items sold, items per order.
 - Charts: revenue trend (monthly/daily), outlet, category, order type, payment, hour of day, top items.
 - Filters: date range, outlet (the region), category, order type, payment. Filters are kept in the URL, so a view can be shared.
+- PDF report of the filtered dashboard (see below).
 - CSV export of the filtered line items, plain-rule written findings, mobile layout, caching, CI.
+
+## PDF report
+**Download PDF report** saves the current view as an A4 PDF: applied filters, generation time, KPIs, written findings, every chart, the top items and the combo finder. Because a PDF has no hover, the report also prints each chart's figures and percentage shares as a table (the trend table appears in monthly view only).
+
+It is built in the browser with html2canvas and jsPDF, so the server does no extra work and the report matches the screen. The libraries load only when first used. The trade-off is that pages are images: text cannot be selected or searched.
 
 ## Added feature: Combo finder
 Not requested. It lists item pairs that share a bill, with **lift** (observed frequency / frequency expected by chance) and attach rate, under the current filters. It helps decide which combos or counter upsells to test.
