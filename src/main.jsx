@@ -15,7 +15,7 @@ function useApi(url) {
     const ctrl = new AbortController();
     set(s => ({ ...s, loading: true, error: null }));
     fetch(url, { signal: ctrl.signal })
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(r => { if (r.status === 401) location.reload(); if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(data => set({ data }))
       .catch(e => { if (e.name !== 'AbortError') set({ error: true }); });
     return () => ctrl.abort();
@@ -23,12 +23,18 @@ function useApi(url) {
   return state;
 }
 
+// Tooltip text: the figure plus its share of everything plotted in that chart.
+const withShare = (format, rows, key = 'revenue') => {
+  const total = rows.reduce((sum, r) => sum + r[key], 0);
+  return value => `${format(value)} (${pct(value, total)})`;
+};
+
 const Panel = ({ title, wide, children }) => <section className={wide ? 'panel wide' : 'panel'}><h2>{title}</h2>{children}</section>;
 const Chart = ({ children }) => <ResponsiveContainer width="100%" height={260}>{children}</ResponsiveContainer>;
-const Bars = ({ data, x, label = inr }) => (
+const Bars = ({ data, x }) => (
   <Chart><BarChart data={data}><CartesianGrid vertical={false} stroke="#e3e8e4" />
     <XAxis dataKey={x} fontSize={12} /><YAxis tickFormatter={short} fontSize={12} width={48} />
-    <Tooltip formatter={label} /><Bar dataKey="revenue" name="Revenue" fill={COLORS[1]} /></BarChart></Chart>
+    <Tooltip formatter={withShare(inr, data)} /><Bar dataKey="revenue" name="Revenue" fill={COLORS[1]} /></BarChart></Chart>
 );
 
 // Plain rules over the current numbers (not a language model).
@@ -82,6 +88,7 @@ function App() {
             {meta.data?.[k].map(v => <option key={v}>{v}</option>)}</select></label>)}
         <button onClick={() => setFilters({})}>Reset filters</button>
         <a className="button" href={'/api/export?' + query}>Export CSV</a>
+        <button onClick={() => fetch('/api/logout', { method: 'POST' }).then(() => location.reload())}>Sign out</button>
       </div>
       {error && <p role="alert">Could not load the data. Check your connection and reload.</p>}
       {!data ? !error && <p>Loading sales…</p> : !data.kpis.records ? <p>No sales match these filters. Reset or widen them.</p> :
@@ -97,16 +104,16 @@ function App() {
               <button aria-pressed={monthly} onClick={() => setMonthly(!monthly)}>{monthly ? 'Show daily' : 'Show monthly'}</button>
               {monthly && <p className="note">The first and last months may be partial, so compare them with care.</p>}
               <Chart><LineChart data={trend}><CartesianGrid vertical={false} stroke="#e3e8e4" /><XAxis dataKey="name" fontSize={12} minTickGap={24} />
-                <YAxis tickFormatter={short} fontSize={12} width={48} /><Tooltip formatter={inr} />
+                <YAxis tickFormatter={short} fontSize={12} width={48} /><Tooltip formatter={withShare(inr, trend)} />
                 <Line dataKey="revenue" name="Revenue" stroke={COLORS[0]} strokeWidth={2} dot={false} /></LineChart></Chart>
             </Panel>
             <Panel title="Revenue by outlet"><Bars data={data.outlets} x="name" /></Panel>
             <Panel title="Revenue by category"><Bars data={data.categories} x="name" /></Panel>
             {[['Order type share', data.channels], ['Payment share', data.settlements]].map(([title, rows]) =>
               <Panel title={title} key={title}><Chart><PieChart><Pie data={rows} dataKey="revenue" nameKey="name" innerRadius={55} outerRadius={90}>
-                {rows.map((r, i) => <Cell key={r.name} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip formatter={inr} /><Legend /></PieChart></Chart></Panel>)}
+                {rows.map((r, i) => <Cell key={r.name} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip formatter={withShare(inr, rows)} /><Legend /></PieChart></Chart></Panel>)}
             <Panel title="Orders by hour of day" wide><Chart><BarChart data={data.hours}><XAxis dataKey="name" fontSize={12} /><YAxis tickFormatter={short} fontSize={12} width={48} />
-              <Tooltip formatter={num} /><Bar dataKey="orders" name="Orders" fill={COLORS[2]} /></BarChart></Chart></Panel>
+              <Tooltip formatter={withShare(num, data.hours, 'orders')} /><Bar dataKey="orders" name="Orders" fill={COLORS[2]} /></BarChart></Chart></Panel>
             <Panel title="Top 10 items by revenue" wide><div className="scroll"><table><thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Revenue</th></tr></thead>
               <tbody>{data.items.map(i => <tr key={i.name}><td>{i.name}</td><td>{i.category}</td><td>{num(i.qty)}</td><td>{inr(i.revenue)}</td></tr>)}</tbody></table></div></Panel>
             <Pairs query={query} />
@@ -115,4 +122,31 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById('root')).render(<App />);
+function Root() {
+  const [signedIn, setSignedIn] = useState(null);
+  const [message, setMessage] = useState('');
+  useEffect(() => { fetch('/api/session').then(r => setSignedIn(r.ok)).catch(() => setSignedIn(false)); }, []);
+  const signIn = async e => {
+    e.preventDefault();
+    const body = JSON.stringify(Object.fromEntries(new FormData(e.target)));
+    try {
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      if (r.ok) setSignedIn(true);
+      else setMessage(r.status === 401 ? 'Wrong username or password.' : 'Sign in failed. Try again.');
+    } catch { setMessage('Could not reach the server. Try again.'); }
+  };
+  if (signedIn === null) return <main><p>Loading…</p></main>;
+  if (signedIn) return <App />;
+  return (
+    <main className="login">
+      <form className="panel" onSubmit={signIn}>
+        <h1>Burger Town sales</h1>
+        <label>Username<input name="username" autoComplete="username" required autoFocus /></label>
+        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        <button className="button">Sign in</button>
+        {message && <p role="alert">{message}</p>}
+      </form>
+    </main>
+  );
+}
+createRoot(document.getElementById('root')).render(<Root />);

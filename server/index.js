@@ -2,6 +2,7 @@ import express from 'express';
 import compression from 'compression';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 
 const db = new Database(process.env.DB_PATH || 'data/analytics.db', { readonly: true, fileMustExist: true });
 const all = (sql, p = {}) => db.prepare(sql).all(p);
@@ -76,6 +77,28 @@ const cached = fn => (req, res) => {
 export const app = express();
 app.use(compression());
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+// Sign-in: an HttpOnly session cookie guards every /api route below. Sessions live in memory.
+const USER = process.env.DASHBOARD_USER || 'admin';
+const PASSWORD = process.env.DASHBOARD_PASSWORD || 'admin';
+const sessions = new Set();
+const token = req => /(?:^|;\s*)session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
+const cookie = req => ({ httpOnly: true, sameSite: 'strict', secure: req.secure });
+app.set('trust proxy', 1);
+app.post('/api/login', express.json(), (req, res) => {
+  const { username, password } = req.body || {};
+  if (username !== USER || password !== PASSWORD) return res.status(401).json({ ok: false });
+  if (sessions.size >= 1000) sessions.delete(sessions.values().next().value);
+  const id = randomBytes(32).toString('hex');
+  sessions.add(id);
+  res.cookie('session', id, { ...cookie(req), maxAge: 8 * 3600 * 1000 }).json({ ok: true });
+});
+app.use('/api', (req, res, next) => (sessions.has(token(req)) ? next() : res.status(401).json({ ok: false })));
+app.get('/api/session', (req, res) => res.json({ ok: true }));
+app.post('/api/logout', (req, res) => {
+  sessions.delete(token(req));
+  res.clearCookie('session', cookie(req)).json({ ok: true });
+});
 app.get('/api/meta', cached(() => {
   const list = sql => all(sql).map(r => r.v);
   return {
