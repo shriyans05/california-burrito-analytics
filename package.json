@@ -1,0 +1,30 @@
+{
+  "name": "burger-analytics",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "ingest": "node server/ingest.js",
+    "dev:api": "node --watch server/index.js",
+    "dev:web": "vite",
+    "build": "node server/ingest.js && vite build",
+    "start": "node server/index.js",
+    "test": "node --test server/api.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "12.11.1",
+    "compression": "^1.8.2",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "vite": "^8.4.4"
+  }
+}
